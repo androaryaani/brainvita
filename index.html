@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Brainvita - Premium Edition</title>
+    <style>
+        :root {
+            --bg-color: #1a1512;
+            --board-base: #5d4037;
+            --board-highlight: #795548;
+            --board-shadow: #3e2723;
+            --hole-dark: #281b16;
+            --peg-color-1: #eceff1; /* White Marble */
+            --peg-color-2: #263238; /* Dark Marble - Not used currently */
+            --highlight: #00e676; /* Neon Green for selection */
+            --text-color: #efebe9;
+            --cell-size: clamp(35px, 8.5vw, 60px);
+            --gap: 4px;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg-color);
+            background-image: radial-gradient(circle at 50% 0%, #3e2723 0%, #1a1512 100%);
+            color: var(--text-color);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            overflow: hidden;
+        }
+
+        /* --- Header & Stats --- */
+        header {
+            text-align: center;
+            margin-bottom: 2rem;
+            z-index: 10;
+        }
+
+        h1 {
+            font-weight: 300;
+            letter-spacing: 4px;
+            font-size: 2.5rem;
+            text-transform: uppercase;
+            text-shadow: 0 4px 10px rgba(0,0,0,0.5);
+            margin-bottom: 10px;
+        }
+
+        .stats-panel {
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(10px);
+            padding: 10px 25px;
+            border-radius: 50px;
+            border: 1px solid rgba(255,255,255,0.1);
+            display: flex;
+            gap: 20px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+        }
+
+        .stat-item {
+            font-size: 1.1rem;
+            font-weight: 500;
+        }
+
+        .stat-value {
+            color: var(--highlight);
+            font-weight: 700;
+            margin-left: 5px;
+        }
+
+        /* --- Game Board Container --- */
+        .game-wrapper {
+            position: relative;
+            padding: 20px;
+            background: linear-gradient(145deg, #4e342e, #3e2723);
+            border-radius: 20px;
+            box-shadow: 
+                20px 20px 60px #0f0c0a, 
+                -20px -20px 60px #251e1a,
+                inset 0 0 20px rgba(0,0,0,0.5);
+            border: 1px solid rgba(255,255,255,0.05);
+        }
+
+        .board {
+            display: grid;
+            grid-template-columns: repeat(7, var(--cell-size));
+            grid-template-rows: repeat(7, var(--cell-size));
+            gap: var(--gap);
+            position: relative;
+        }
+
+        /* --- Cells & Holes --- */
+        .cell {
+            width: var(--cell-size);
+            height: var(--cell-size);
+            border-radius: 50%;
+            position: relative;
+            cursor: pointer;
+            transition: transform 0.1s;
+        }
+
+        .cell.invalid {
+            visibility: hidden;
+            pointer-events: none;
+        }
+
+        /* The hole itself */
+        .cell::after {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 60%;
+            height: 60%;
+            border-radius: 50%;
+            background: radial-gradient(circle at 30% 30%, #3e2723, #1a1512);
+            box-shadow: inset 2px 2px 5px rgba(0,0,0,0.8), inset -1px -1px 2px rgba(255,255,255,0.05);
+        }
+
+        /* Selection Highlight */
+        .cell.selected::before {
+            content: '';
+            position: absolute;
+            top: -5%;
+            left: -5%;
+            width: 110%;
+            height: 110%;
+            border: 2px solid var(--highlight);
+            border-radius: 50%;
+            box-shadow: 0 0 15px var(--highlight);
+            animation: pulse-ring 1.5s infinite;
+            z-index: 5;
+        }
+
+        /* --- Pegs (Marble Effect) --- */
+        .peg {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%) scale(0); /* Start scaled down for spawn anim */
+            width: 80%;
+            height: 80%;
+            border-radius: 50%;
+            z-index: 2;
+            transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            pointer-events: none; /* Let clicks pass to cell */
+            
+            /* Marble Texture */
+            background: radial-gradient(circle at 35% 35%, #ffffff 0%, #cfd8dc 30%, #b0bec5 60%, #78909c 100%);
+            box-shadow: 
+                2px 4px 6px rgba(0,0,0,0.6),
+                inset -3px -3px 5px rgba(0,0,0,0.3),
+                inset 2px 2px 5px rgba(255,255,255,0.8);
+        }
+
+        .peg.active {
+            transform: translate(-50%, -50%) scale(1);
+        }
+
+        /* A moving peg */
+        .peg.animating {
+            transition: top 0.3s ease-in-out, left 0.3s ease-in-out, transform 0.2s;
+            z-index: 100;
+        }
+
+        /* --- Controls --- */
+        .controls {
+            margin-top: 30px;
+            display: flex;
+            gap: 15px;
+            z-index: 10;
+        }
+
+        button {
+            padding: 12px 24px;
+            font-size: 0.9rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: white;
+            background: rgba(255,255,255,0.1);
+            border: 1px solid rgba(255,255,255,0.2);
+            border-radius: 8px;
+            cursor: pointer;
+            backdrop-filter: blur(5px);
+            transition: all 0.2s ease;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+        }
+
+        button:hover {
+            background: rgba(255,255,255,0.2);
+            transform: translateY(-2px);
+            box-shadow: 0 6px 12px rgba(0,0,0,0.4);
+        }
+
+        button:active {
+            transform: translateY(1px);
+            box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+        }
+
+        button.primary {
+            background: linear-gradient(135deg, #43a047 0%, #2e7d32 100%);
+            border: none;
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        /* --- Particles --- */
+        .particle {
+            position: absolute;
+            width: 8px;
+            height: 8px;
+            background: #b0bec5;
+            border-radius: 2px;
+            pointer-events: none;
+            z-index: 20;
+        }
+
+        /* --- Modal --- */
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.6);
+            backdrop-filter: blur(5px);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.3s ease;
+            z-index: 1000;
+        }
+
+        .modal-overlay.active {
+            opacity: 1;
+            pointer-events: all;
+        }
+
+        .modal {
+            background: #fff;
+            color: #333;
+            padding: 30px;
+            border-radius: 12px;
+            width: 90%;
+            max-width: 400px;
+            text-align: center;
+            box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+            transform: translateY(20px);
+            transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+
+        .modal-overlay.active .modal {
+            transform: translateY(0);
+        }
+
+        .modal h2 {
+            font-size: 1.8rem;
+            margin-bottom: 15px;
+            color: #3e2723;
+        }
+
+        .modal p {
+            margin-bottom: 10px;
+            line-height: 1.6;
+            color: #5d4037;
+        }
+
+        .modal .rules-list {
+            text-align: left;
+            margin: 20px 0;
+            padding-left: 20px;
+            font-size: 0.95rem;
+        }
+
+        .modal .rules-list li {
+            margin-bottom: 8px;
+        }
+
+        .modal .result-score {
+            font-size: 3rem;
+            font-weight: 800;
+            color: #2e7d32;
+            margin: 20px 0;
+        }
+
+        .modal-buttons {
+            display: flex;
+            gap: 10px;
+            justify-content: center;
+        }
+
+        .btn-red {
+            background-color: #d32f2f !important;
+            border: none !important;
+        }
+        .btn-brown {
+            background-color: #5d4037 !important;
+            border: none !important;
+        }
+
+        /* --- Animations --- */
+        @keyframes pulse-ring {
+            0% { transform: scale(0.9); opacity: 1; }
+            100% { transform: scale(1.3); opacity: 0; }
+        }
+
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1>Brainvita</h1>
+        <div class="stats-panel">
+            <div class="stat-item">Pegs: <span id="peg-count" class="stat-value">32</span></div>
+            <div class="stat-item">Time: <span id="timer" class="stat-value">00:00</span></div>
+        </div>
+    </header>
+
+    <main class="game-wrapper">
+        <div id="board" class="board">
+            <!-- Grid generated by JS -->
+        </div>
+    </main>
+
+    <div class="controls">
+        <button onclick="game.initGame()">Reset</button>
+        <button onclick="game.undoMove()" id="undo-btn">Undo</button>
+        <button class="primary" onclick="showInstructions('how')">How to Play</button>
+    </div>
+
+    <!-- Message Modal -->
+    <div id="modal-overlay" class="modal-overlay">
+        <div class="modal">
+            <h2 id="modal-title">Title</h2>
+            <div id="modal-content">
+                <p id="modal-message">Message goes here.</p>
+            </div>
+            <div class="modal-buttons">
+                <button class="btn-brown" onclick="closeModal()">Close</button>
+                <button class="btn-red" id="btn-play-again" onclick="closeModal(); game.initGame()">Play Again</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        class Brainvita {
+            constructor() {
+                this.rows = 7;
+                this.cols = 7;
+                this.board = []; // 0: Invalid, 1: Empty, 2: Peg
+                this.selectedPeg = null;
+                this.history = [];
+                this.isAnimating = false;
+                this.timerInterval = null;
+                this.seconds = 0;
+
+                // DOM Elements
+                this.boardEl = document.getElementById('board');
+                this.pegCountEl = document.getElementById('peg-count');
+                this.timerEl = document.getElementById('timer');
+                this.undoBtn = document.getElementById('undo-btn');
+
+                this.initGame();
+            }
+
+            getInitialLayout() {
+                return [
+                    [0, 0, 2, 2, 2, 0, 0],
+                    [0, 0, 2, 2, 2, 0, 0],
+                    [2, 2, 2, 2, 2, 2, 2],
+                    [2, 2, 2, 1, 2, 2, 2], // Center Empty
+                    [2, 2, 2, 2, 2, 2, 2],
+                    [0, 0, 2, 2, 2, 0, 0],
+                    [0, 0, 2, 2, 2, 0, 0]
+                ];
+            }
+
+            initGame() {
+                // Logic Reset
+                this.board = this.getInitialLayout().map(row => [...row]);
+                this.selectedPeg = null;
+                this.history = [];
+                this.isAnimating = false;
+                
+                // Timer Reset
+                this.stopTimer();
+                this.seconds = 0;
+                this.timerEl.textContent = "00:00";
+                this.startTimer();
+
+                // UI Render
+                this.renderBoard();
+                this.updateStats();
+            }
+
+            renderBoard() {
+                this.boardEl.innerHTML = '';
+                for (let r = 0; r < this.rows; r++) {
+                    for (let c = 0; c < this.cols; c++) {
+                        const cellVal = this.board[r][c];
+                        const cell = document.createElement('div');
+                        cell.className = 'cell';
+                        cell.dataset.r = r;
+                        cell.dataset.c = c;
+                        
+                        if (cellVal === 0) {
+                            cell.classList.add('invalid');
+                        } else {
+                            cell.onclick = () => this.handleCellClick(r, c);
+                            if (this.selectedPeg && this.selectedPeg.r === r && this.selectedPeg.c === c) {
+                                cell.classList.add('selected');
+                            }
+                            
+                            if (cellVal === 2) {
+                                const peg = document.createElement('div');
+                                peg.className = 'peg';
+                                peg.id = `peg-${r}-${c}`;
+                                cell.appendChild(peg);
+                                // Trigger pop-in animation
+                                setTimeout(() => peg.classList.add('active'), 50);
+                            }
+                        }
+                        this.boardEl.appendChild(cell);
+                    }
+                }
+            }
+
+            handleCellClick(r, c) {
+                if (this.isAnimating) return;
+
+                const val = this.board[r][c];
+
+                // Select Peg
+                if (val === 2) {
+                    this.selectedPeg = { r, c };
+                    this.updateSelectionVisuals();
+                } 
+                // Move Peg
+                else if (val === 1 && this.selectedPeg) {
+                    this.attemptMove(this.selectedPeg, { r, c });
+                }
+            }
+
+            updateSelectionVisuals() {
+                // Remove all selected classes
+                document.querySelectorAll('.cell.selected').forEach(el => el.classList.remove('selected'));
+                // Add to new selection
+                if (this.selectedPeg) {
+                    const cell = document.querySelector(`.cell[data-r="${this.selectedPeg.r}"][data-c="${this.selectedPeg.c}"]`);
+                    if (cell) cell.classList.add('selected');
+                }
+            }
+
+            async attemptMove(from, to) {
+                const dr = Math.abs(to.r - from.r);
+                const dc = Math.abs(to.c - from.c);
+
+                if ((dr === 2 && dc === 0) || (dr === 0 && dc === 2)) {
+                    const midR = (from.r + to.r) / 2;
+                    const midC = (from.c + to.c) / 2;
+
+                    if (this.board[midR][midC] === 2) {
+                        this.isAnimating = true;
+                        
+                        // Save State before animating
+                        this.history.push({
+                            board: this.board.map(row => [...row]),
+                            time: this.seconds
+                        });
+
+                        await this.animateMove(from, {r: midR, c: midC}, to);
+                        
+                        // Update Logical Board
+                        this.board[from.r][from.c] = 1;
+                        this.board[midR][midC] = 1;
+                        this.board[to.r][to.c] = 2;
+
+                        this.selectedPeg = null;
+                        this.isAnimating = false;
+                        
+                        // Clean DOM and Update
+                        this.renderBoard();
+                        this.updateStats();
+                        this.checkGameState();
+                    } else {
+                        this.selectedPeg = null;
+                        this.updateSelectionVisuals();
+                    }
+                } else {
+                    this.selectedPeg = null;
+                    this.updateSelectionVisuals();
+                }
+            }
+
+            async animateMove(from, mid, to) {
+                // 1. Get DOM elements
+                const fromCell = document.querySelector(`.cell[data-r="${from.r}"][data-c="${from.c}"]`);
+                const toCell = document.querySelector(`.cell[data-r="${to.r}"][data-c="${to.c}"]`);
+                const midCell = document.querySelector(`.cell[data-r="${mid.r}"][data-c="${mid.c}"]`);
+                
+                const peg = fromCell.querySelector('.peg');
+                const midPeg = midCell.querySelector('.peg');
+
+                // 2. Calculate positions
+                const boardRect = this.boardEl.getBoundingClientRect();
+                const fromRect = fromCell.getBoundingClientRect();
+                const toRect = toCell.getBoundingClientRect();
+
+                // 3. Create a floating peg for animation
+                const flyingPeg = peg.cloneNode(true);
+                flyingPeg.classList.add('animating');
+                flyingPeg.style.width = fromRect.width + 'px';
+                flyingPeg.style.height = fromRect.height + 'px';
+                // Set initial position relative to the board to ensure smooth transition
+                flyingPeg.style.position = 'absolute';
+                flyingPeg.style.top = (fromRect.top - boardRect.top) + 'px';
+                flyingPeg.style.left = (fromRect.left - boardRect.left) + 'px';
+                
+                this.boardEl.appendChild(flyingPeg);
+                peg.style.opacity = '0'; // Hide original peg
+
+                // 4. Animate to destination
+                await new Promise(resolve => {
+                    requestAnimationFrame(() => {
+                        flyingPeg.style.top = (toRect.top - boardRect.top) + 'px';
+                        flyingPeg.style.left = (toRect.left - boardRect.left) + 'px';
+                        
+                        // 5. Mid Peg Explosion (Particle Effect)
+                        this.createParticles(midCell);
+                        midPeg.style.transform = "scale(0)"; // Shrink mid peg
+
+                        setTimeout(resolve, 300); // Wait for transition
+                    });
+                });
+
+                flyingPeg.remove();
+            }
+
+            createParticles(cellElement) {
+                const rect = cellElement.getBoundingClientRect();
+                const boardRect = this.boardEl.getBoundingClientRect();
+                const centerX = rect.left - boardRect.left + rect.width/2;
+                const centerY = rect.top - boardRect.top + rect.height/2;
+
+                for (let i = 0; i < 8; i++) {
+                    const p = document.createElement('div');
+                    p.className = 'particle';
+                    this.boardEl.appendChild(p);
+
+                    const angle = Math.random() * Math.PI * 2;
+                    const velocity = 20 + Math.random() * 30;
+                    const tx = Math.cos(angle) * velocity;
+                    const ty = Math.sin(angle) * velocity;
+
+                    p.style.left = centerX + 'px';
+                    p.style.top = centerY + 'px';
+                    p.style.background = ['#eceff1', '#b0bec5', '#78909c'][Math.floor(Math.random()*3)];
+
+                    // Animate particle
+                    p.animate([
+                        { transform: 'translate(0,0) scale(1)', opacity: 1 },
+                        { transform: `translate(${tx}px, ${ty}px) scale(0)`, opacity: 0 }
+                    ], {
+                        duration: 400 + Math.random() * 200,
+                        easing: 'cubic-bezier(0, .9, .57, 1)'
+                    }).onfinish = () => p.remove();
+                }
+            }
+
+            undoMove() {
+                if (this.history.length > 0 && !this.isAnimating) {
+                    const lastState = this.history.pop();
+                    this.board = lastState.board;
+                    this.seconds = lastState.time;
+                    this.selectedPeg = null;
+                    this.renderBoard();
+                    this.updateStats();
+                }
+            }
+
+            updateStats() {
+                const pegs = this.board.flat().filter(x => x === 2).length;
+                this.pegCountEl.textContent = pegs;
+                this.undoBtn.disabled = this.history.length === 0;
+                this.undoBtn.style.opacity = this.history.length === 0 ? 0.5 : 1;
+            }
+
+            startTimer() {
+                this.timerInterval = setInterval(() => {
+                    this.seconds++;
+                    const mins = Math.floor(this.seconds / 60).toString().padStart(2, '0');
+                    const secs = (this.seconds % 60).toString().padStart(2, '0');
+                    this.timerEl.textContent = `${mins}:${secs}`;
+                }, 1000);
+            }
+
+            stopTimer() {
+                clearInterval(this.timerInterval);
+            }
+
+            checkGameState() {
+                const pegs = this.board.flat().filter(x => x === 2).length;
+
+                if (pegs === 1) {
+                    this.stopTimer();
+                    setTimeout(() => {
+                        if (this.board[3][3] === 2) {
+                            showInstructions('win-genius');
+                        } else {
+                            showInstructions('win');
+                        }
+                    }, 500);
+                    return;
+                }
+
+                if (!this.hasValidMoves()) {
+                    this.stopTimer();
+                    setTimeout(() => showInstructions('lose', pegs), 500);
+                }
+            }
+
+            hasValidMoves() {
+                for (let r = 0; r < this.rows; r++) {
+                    for (let c = 0; c < this.cols; c++) {
+                        if (this.board[r][c] === 2) {
+                            const dirs = [[0,2], [0,-2], [2,0], [-2,0]];
+                            for (let d of dirs) {
+                                const nr = r + d[0], nc = c + d[1];
+                                const mr = r + d[0]/2, mc = c + d[1]/2;
+                                if (nr>=0 && nr<7 && nc>=0 && nc<7) {
+                                    if (this.board[nr][nc] === 1 && this.board[mr][mc] === 2) return true;
+                                }
+                            }
+                        }
+                    }
+                }
+                return false;
+            }
+        }
+
+        // --- Modal Logic ---
+        const modalOverlay = document.getElementById('modal-overlay');
+        const modalTitle = document.getElementById('modal-title');
+        const modalMsg = document.getElementById('modal-message');
+        const modalBtn = document.getElementById('btn-play-again');
+
+        function showInstructions(type, score) {
+            modalOverlay.classList.add('active');
+            modalBtn.style.display = 'inline-block';
+
+            if (type === 'how') {
+                modalTitle.textContent = "How to Play";
+                modalMsg.innerHTML = `
+                    <ul class="rules-list">
+                        <li>Click a peg to select it (it glows).</li>
+                        <li>Click an empty hole to jump over an adjacent peg.</li>
+                        <li>The jumped peg is removed.</li>
+                        <li>Goal: Leave only 1 peg in the center hole.</li>
+                    </ul>
+                `;
+                modalBtn.style.display = 'none';
+            } 
+            else if (type === 'win-genius') {
+                modalTitle.textContent = "Genius!";
+                modalMsg.innerHTML = `<div class="result-score">1</div><p>You left the last peg exactly in the center. Perfect game!</p>`;
+            }
+            else if (type === 'win') {
+                modalTitle.textContent = "You Won!";
+                modalMsg.innerHTML = `<div class="result-score">1</div><p>You left one peg on the board.</p>`;
+            }
+            else {
+                modalTitle.textContent = "No Moves Left";
+                modalMsg.innerHTML = `<p>Game Over. You finished with <strong>${score}</strong> pegs.</p>`;
+            }
+        }
+
+        function closeModal() {
+            modalOverlay.classList.remove('active');
+        }
+
+        // --- Init ---
+        const game = new Brainvita();
+
+    </script>
+</body>
+</html>
